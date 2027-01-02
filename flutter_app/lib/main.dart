@@ -2,6 +2,11 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
+import 'package:google_fonts/google_fonts.dart';
+import 'receipt.dart';
+import 'salaries.dart';
+import 'student.dart';
+import 'reports.dart';
 
 SupabaseClient get db => Supabase.instance.client;
 typedef Row = Map<String, dynamic>;
@@ -15,7 +20,8 @@ Future<void> main() async {
   runApp(MaterialApp(
     title: 'إدارتي',
     debugShowCheckedModeBanner: false,
-    theme: ThemeData(colorSchemeSeed: const Color(0xFF2563EB)),
+    theme: appTheme(Brightness.light),
+    darkTheme: appTheme(Brightness.dark),
     locale: const Locale('ar'),
     supportedLocales: const [Locale('ar')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
@@ -26,6 +32,34 @@ Future<void> main() async {
           : Home(key: ValueKey(db.auth.currentUser!.id)),
     ),
   ));
+}
+
+const navy = Color(0xFF132A4F), green = Color(0xFF6CB52D);
+
+ThemeData appTheme(Brightness b) {
+  final dark = b == Brightness.dark;
+  final cs = ColorScheme.fromSeed(seedColor: navy, brightness: b).copyWith(
+      primary: dark ? const Color(0xFF9BD65F) : navy,
+      onPrimary: dark ? navy : Colors.white,
+      secondary: green);
+  final shape = RoundedRectangleBorder(borderRadius: BorderRadius.circular(16));
+  final base = ThemeData(colorScheme: cs);
+  return base.copyWith(
+    textTheme: GoogleFonts.cairoTextTheme(base.textTheme),
+    scaffoldBackgroundColor: dark ? const Color(0xFF0B1628) : const Color(0xFFF4F6FA),
+    appBarTheme: AppBarTheme(backgroundColor: navy, foregroundColor: Colors.white, centerTitle: true,
+        titleTextStyle: GoogleFonts.cairo(fontSize: 20, fontWeight: FontWeight.bold, color: Colors.white)),
+    cardTheme: CardThemeData(elevation: 1, shadowColor: Colors.black26, color: dark ? const Color(0xFF15233B) : Colors.white, shape: shape),
+    inputDecorationTheme: InputDecorationTheme(
+      filled: true,
+      fillColor: dark ? const Color(0xFF15233B) : Colors.white,
+      enabledBorder: OutlineInputBorder(borderRadius: BorderRadius.circular(14), borderSide: BorderSide(color: cs.outlineVariant)),
+      border: OutlineInputBorder(borderRadius: BorderRadius.circular(14)),
+    ),
+    filledButtonTheme: FilledButtonThemeData(style: FilledButton.styleFrom(minimumSize: const Size(64, 52), shape: shape)),
+    floatingActionButtonTheme: const FloatingActionButtonThemeData(backgroundColor: green, foregroundColor: Colors.white),
+    navigationBarTheme: NavigationBarThemeData(indicatorColor: green.withValues(alpha: 0.25)),
+  );
 }
 
 void toast(BuildContext c, String m) =>
@@ -55,9 +89,18 @@ class _LoginState extends State<Login> {
   Widget build(BuildContext context) => Scaffold(
         body: Center(
           child: ListView(shrinkWrap: true, padding: const EdgeInsets.all(24), children: [
-            Text('إدارتي', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineLarge),
-            TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'البريد الإلكتروني')),
-            TextField(controller: pass, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور')),
+            Container(
+              padding: const EdgeInsets.all(20),
+              decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(24)),
+              child: Image.asset('assets/logo.png', height: 100),
+            ),
+            const SizedBox(height: 32),
+            Text('مرحباً بك', textAlign: TextAlign.center, style: Theme.of(context).textTheme.headlineSmall),
+            const Text('سجّل الدخول لإدارة مدرستك', textAlign: TextAlign.center),
+            const SizedBox(height: 24),
+            TextField(controller: email, keyboardType: TextInputType.emailAddress, decoration: const InputDecoration(labelText: 'البريد الإلكتروني', prefixIcon: Icon(Icons.mail_outline))),
+            const SizedBox(height: 12),
+            TextField(controller: pass, obscureText: true, decoration: const InputDecoration(labelText: 'كلمة المرور', prefixIcon: Icon(Icons.lock_outline))),
             const SizedBox(height: 24),
             FilledButton(onPressed: busy ? null : submit, child: const Text('دخول')),
           ]),
@@ -99,6 +142,7 @@ List<Field> fieldsFor(String table, List<Row> students) => switch (table) {
             'خصم': 'خصم', 'استرداد مبلغ': 'استرداد مبلغ',
           }),
           const Field('amount', 'المبلغ', number: true),
+          const Field('payment_method', 'طريقة الدفع', options: {'cash': 'نقدي', 'card': 'بطاقة', 'bank_transfer': 'تحويل بنكي', 'check': 'شيك'}),
           const Field('academic_year', 'السنة الدراسية'),
           const Field('notes', 'ملاحظات', required: false),
         ],
@@ -180,18 +224,74 @@ class _HomeState extends State<Home> {
   double sum(String t) => (data[t] ?? []).fold(0, (s, r) => s + (r['amount'] as num));
 
   Widget dashboard() {
-    // مثل الموقع: صافي الإيراد = مجموع المبالغ (السالب خصم أو استرداد)
-    final cards = {
-      if (data['students'] != null) 'عدد الطلاب': '${data['students']!.length}',
-      if (data['teachers'] != null) 'عدد المعلمين': '${data['teachers']!.length}',
-      if (data['fees'] != null) 'صافي الإيرادات': '${sum('fees').toStringAsFixed(2)} ج.م',
-      if (data['expenses'] != null) 'المصروفات': '${sum('expenses').toStringAsFixed(2)} ج.م',
-      if (data['expenses'] != null) 'صافي الربح': '${(sum('fees') - sum('expenses')).toStringAsFixed(2)} ج.م',
-    };
-    return ListView(padding: const EdgeInsets.all(12), children: [
-      for (final c in cards.entries)
-        Card(child: ListTile(title: Text(c.key), subtitle: Text(c.value, style: Theme.of(context).textTheme.headlineSmall))),
-    ]);
+    final cs = Theme.of(context).colorScheme;
+    final money = data.containsKey('fees') && data.containsKey('expenses');
+    final now = DateTime.now();
+    final months = [for (var i = 5; i >= 0; i--) DateTime(now.year, now.month - i)];
+    final values = [
+      for (final m in months)
+        (data['fees'] ?? <Row>[])
+            .where((r) => '${r['payment_date']}'.startsWith('${m.year}-${'${m.month}'.padLeft(2, '0')}'))
+            .fold(0.0, (t, r) => t + (r['amount'] as num))
+    ];
+    final top = values.fold(1.0, (a, b) => b > a ? b : a);
+    Widget stat(String label, String value, IconData icon) => SizedBox(
+        width: (MediaQuery.sizeOf(context).width - 32) / 2,
+        child: Card(margin: const EdgeInsets.all(2), child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            CircleAvatar(backgroundColor: green.withValues(alpha: 0.15), child: Icon(icon, color: green)),
+            const SizedBox(height: 8),
+            Text(label),
+            FittedBox(child: Text(value, style: Theme.of(context).textTheme.headlineSmall)),
+          ]),
+        )));
+    return RefreshIndicator(
+      onRefresh: load,
+      child: ListView(padding: const EdgeInsets.all(12), children: [
+        if (money)
+          Container(
+            padding: const EdgeInsets.all(24),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(24),
+              gradient: const LinearGradient(colors: [navy, Color(0xFF24508F)]),
+            ),
+            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+              const Text('صافي الربح', style: TextStyle(color: Colors.white70)),
+              Text('${(sum('fees') - sum('expenses')).toStringAsFixed(2)} ج.م',
+                  style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.bold)),
+            ]),
+          ),
+        const SizedBox(height: 8),
+        Wrap(spacing: 4, runSpacing: 4, children: [
+        if (data['students'] != null) stat('الطلاب', '${data['students']!.length}', Icons.school),
+        if (data['teachers'] != null) stat('المعلمين', '${data['teachers']!.length}', Icons.person),
+        if (data['fees'] != null) stat('الإيرادات', sum('fees').toStringAsFixed(0), Icons.trending_up),
+        if (data['expenses'] != null) stat('المصروفات', sum('expenses').toStringAsFixed(0), Icons.trending_down),
+        ]),
+        const SizedBox(height: 8),
+        if (data['fees'] != null)
+          Card(child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(children: [
+              const Text('الإيرادات آخر 6 شهور'),
+              const SizedBox(height: 12),
+              SizedBox(height: 160, child: Row(crossAxisAlignment: CrossAxisAlignment.end, children: [
+                for (var i = 0; i < 6; i++)
+                  Expanded(child: Column(mainAxisAlignment: MainAxisAlignment.end, children: [
+                    FittedBox(child: Text(values[i].toStringAsFixed(0))),
+                    Container(
+                      height: values[i] > 0 ? 110 * values[i] / top : 2,
+                      margin: const EdgeInsets.symmetric(horizontal: 6),
+                      decoration: BoxDecoration(color: green, borderRadius: BorderRadius.circular(6)),
+                    ),
+                    Text('${months[i].month}'),
+                  ])),
+              ])),
+            ]),
+          )),
+      ]),
+    );
   }
 
   Widget listing(String table) {
@@ -214,13 +314,33 @@ class _HomeState extends State<Home> {
         child: ListView.builder(
           padding: const EdgeInsets.only(bottom: 88),
           itemCount: rows.length,
-          itemBuilder: (_, i) => ListTile(
+          itemBuilder: (_, i) => Card(margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 4), child: ListTile(
             title: Text(text(rows[i]).$1),
             subtitle: Text(text(rows[i]).$2),
             // المدفوعات لا تُعدَّل من الموبايل حفاظاً على بيانات الإيصال
-            onTap: table == 'fees' ? null : () => edit(table, rows[i]),
-            trailing: IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => remove(table, rows[i])),
-          ),
+            onTap: table == 'fees'
+                ? null
+                : table == 'students'
+                    ? () => Navigator.push(context, MaterialPageRoute(builder: (_) => StudentPage(school!, rows[i], data['fees'])))
+                    : () => edit(table, rows[i]),
+            leading: CircleAvatar(child: Text(text(rows[i]).$1.isEmpty ? '؟' : text(rows[i]).$1.characters.first)),
+            trailing: Row(mainAxisSize: MainAxisSize.min, children: [
+              if (table == 'students')
+                IconButton(icon: const Icon(Icons.edit_outlined), onPressed: () => edit(table, rows[i])),
+              if (table == 'fees')
+                IconButton(
+                  icon: const Icon(Icons.receipt_long),
+                  onPressed: () async {
+                    try {
+                      await shareReceipt(school!, rows[i], '${names[rows[i]['student_id']] ?? ''}');
+                    } catch (e) {
+                      if (mounted) toast(context, 'تعذر إنشاء الإيصال: $e');
+                    }
+                  },
+                ),
+              IconButton(icon: const Icon(Icons.delete_outline), onPressed: () => remove(table, rows[i])),
+            ]),
+          )),
         ),
       )),
     ]);
@@ -232,6 +352,21 @@ class _HomeState extends State<Home> {
     final i = tab < pages.length ? tab : 0;
     return Scaffold(
       appBar: AppBar(title: Text(titles[pages[i]] ?? 'الرئيسية'), actions: [
+        if (!loading && pages[i] == 'teachers')
+          IconButton(
+            tooltip: 'الرواتب',
+            icon: const Icon(Icons.account_balance_wallet),
+            onPressed: () async {
+              await Navigator.push(context, MaterialPageRoute(builder: (_) => SalariesPage(school!, data['teachers']!)));
+              load();
+            },
+          ),
+        if (!loading && data['fees'] != null && data['expenses'] != null)
+          IconButton(
+            tooltip: 'التقارير',
+            icon: const Icon(Icons.bar_chart),
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => ReportsPage(data['fees']!, data['expenses']!, data['students']!))),
+          ),
         IconButton(icon: const Icon(Icons.refresh), onPressed: load),
         IconButton(icon: const Icon(Icons.logout), onPressed: () => db.auth.signOut()),
       ]),
@@ -271,7 +406,7 @@ class _EditPageState extends State<EditPage> {
   late final Row values = {
     for (final f in widget.fields)
       f.key: widget.old?[f.key]?.toString() ??
-          (f.key == 'status' ? 'active' : f.key == 'academic_year' ? year() : null),
+          (f.key == 'status' ? 'active' : f.key == 'payment_method' ? 'cash' : f.key == 'academic_year' ? year() : null),
   };
   bool busy = false;
 
@@ -296,7 +431,7 @@ class _EditPageState extends State<EditPage> {
       final amount = (row['amount'] as double).abs();
       row['amount'] = kind == 'discount' || kind == 'refund' ? -amount : amount;
       row['notes'] = jsonEncode({
-        'text': row['notes'], 'payment_method': 'cash', 'transaction_type': kind,
+        'text': row['notes'], 'payment_method': row.remove('payment_method'), 'transaction_type': kind,
         'original_amount': amount, 'receipt_number': 'M-${DateTime.now().millisecondsSinceEpoch}',
       });
     }
