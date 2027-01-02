@@ -9,7 +9,7 @@ import 'student.dart';
 import 'reports.dart';
 
 SupabaseClient get db => Supabase.instance.client;
-typedef Row = Map<String, dynamic>;
+typedef DbRow = Map<String, dynamic>;
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -109,8 +109,8 @@ class _LoginState extends State<Login> {
 }
 
 /// يجلب كل الصفوف (Supabase يرجع 1000 كحد أقصى في الطلب)
-Future<List<Row>> fetchAll(String table, String school) async {
-  final all = <Row>[];
+Future<List<DbRow>> fetchAll(String table, String school) async {
+  final all = <DbRow>[];
   while (true) {
     final page = await db.from(table).select().eq('school_id', school)
         .order('created_at', ascending: false).order('id')
@@ -130,7 +130,7 @@ class Field {
 const statusField = Field('status', 'الحالة', options: {'active': 'نشط', 'inactive': 'غير نشط'});
 const titles = {'students': 'الطلاب', 'fees': 'الرسوم', 'expenses': 'المصروفات', 'teachers': 'المعلمين'};
 
-List<Field> fieldsFor(String table, List<Row> students) => switch (table) {
+List<Field> fieldsFor(String table, List<DbRow> students) => switch (table) {
       'students' => const [
           Field('full_name', 'اسم الطالب'), Field('grade', 'الصف'),
           Field('parent_name', 'ولي الأمر'), Field('parent_phone', 'هاتف ولي الأمر'), statusField,
@@ -164,7 +164,7 @@ class Home extends StatefulWidget {
 
 class _HomeState extends State<Home> {
   String? school, role, error;
-  Map<String, List<Row>> data = {};
+  Map<String, List<DbRow>> data = {};
   int tab = 0;
   String search = '';
   bool loading = true;
@@ -197,13 +197,13 @@ class _HomeState extends State<Home> {
     if (mounted) setState(() => loading = false);
   }
 
-  Future<void> edit(String table, [Row? old]) async {
+  Future<void> edit(String table, [DbRow? old]) async {
     final saved = await Navigator.push<bool>(context, MaterialPageRoute(
         builder: (_) => EditPage(table, school!, fieldsFor(table, data['students'] ?? []), old)));
     if (saved == true) load();
   }
 
-  Future<void> remove(String table, Row row) async {
+  Future<void> remove(String table, DbRow row) async {
     final ok = await showDialog<bool>(context: context, builder: (c) => AlertDialog(
           title: const Text('تأكيد الحذف'),
           content: Text(table == 'students' ? 'قد تُحذف أيضاً مدفوعات الطالب. متأكد؟' : 'متأكد من الحذف؟'),
@@ -230,7 +230,7 @@ class _HomeState extends State<Home> {
     final months = [for (var i = 5; i >= 0; i--) DateTime(now.year, now.month - i)];
     final values = [
       for (final m in months)
-        (data['fees'] ?? <Row>[])
+        (data['fees'] ?? <DbRow>[])
             .where((r) => '${r['payment_date']}'.startsWith('${m.year}-${'${m.month}'.padLeft(2, '0')}'))
             .fold(0.0, (t, r) => t + (r['amount'] as num))
     ];
@@ -295,8 +295,8 @@ class _HomeState extends State<Home> {
   }
 
   Widget listing(String table) {
-    final names = {for (final s in data['students'] ?? <Row>[]) s['id']: s['full_name']};
-    (String, String) text(Row r) => switch (table) {
+    final names = {for (final s in data['students'] ?? <DbRow>[]) s['id']: s['full_name']};
+    (String, String) text(DbRow r) => switch (table) {
           'students' => (r['full_name'] ?? '', '${r['grade']} • ${r['parent_phone']}'),
           'fees' => ('${names[r['student_id']] ?? ''} • ${r['amount']} ج.م', '${r['payment_type']} • ${r['payment_date']}'),
           'expenses' => ('${r['description']} • ${r['amount']} ج.م', '${r['category']} • ${r['expense_date']}'),
@@ -395,7 +395,7 @@ class _HomeState extends State<Home> {
 class EditPage extends StatefulWidget {
   final String table, school;
   final List<Field> fields;
-  final Row? old;
+  final DbRow? old;
   const EditPage(this.table, this.school, this.fields, this.old, {super.key});
   @override
   State<EditPage> createState() => _EditPageState();
@@ -403,7 +403,7 @@ class EditPage extends StatefulWidget {
 
 class _EditPageState extends State<EditPage> {
   final form = GlobalKey<FormState>();
-  late final Row values = {
+  late final DbRow values = {
     for (final f in widget.fields)
       f.key: widget.old?[f.key]?.toString() ??
           (f.key == 'status' ? 'active' : f.key == 'payment_method' ? 'cash' : f.key == 'academic_year' ? year() : null),
